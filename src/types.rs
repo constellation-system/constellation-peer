@@ -16,6 +16,12 @@
 // License along with this program.  If not, see
 // <https://www.gnu.org/licenses/>.
 
+//! Type traits for the peer component.
+//!
+//! This module defines type traits for managing the large number of
+//! type parameters and the complex relationships among them that
+//! would otherwise be required for buses.
+
 use std::convert::Infallible;
 use std::fmt::Debug;
 use std::fmt::Display;
@@ -44,7 +50,9 @@ use crate::processors::ProcessorSessionRecv;
 use crate::processors::ProcessorsSessionDispatchTypes;
 use crate::state::ConsensusRoundID;
 
+/// Base type trait for the consensus bus.
 pub trait ConsensusBaseTypes {
+    /// Type of principals for consensus nodes.
     type ConsensusPrin: Clone
         + Debug
         + Display
@@ -54,27 +62,39 @@ pub trait ConsensusBaseTypes {
         + Serialize
         + Send
         + Sync;
+    /// Type of consensus seals.
     type ConsensusSeal: Clone + Send;
+    /// Type of configuration object for
+    /// [`ConsensusSealCodec`](ConsensusBaseTypes::ConsensusSealCodec).
     type ConsensusSealCodecConfig: Clone
         + Default
         + for<'a> Deserialize<'a>
         + Serialize;
+    /// Type of errors that can occur creating a
+    /// [`ConsensusSealCodec`](ConsensusBaseTypes::ConsensusSealCodec).
     type ConsensusSealCreateError: Debug + Display + ScopedError;
+    /// Type of [`Encoder`]/[`Decoder`]s for
+    /// [`ConsensusSeal`](ConsensusBaseTypes::ConsensusSeal).
     type ConsensusSealCodec: Decoder<Self::ConsensusSeal>
         + Encoder<Self::ConsensusSeal>
         + Create<
             Config = Self::ConsensusSealCodecConfig,
             CreateError = Self::ConsensusSealCreateError
         > + Send;
+    /// Type of hash IDs.
     type ConsensusHashID: Clone + Debug + Display + Hash + HashID + Eq + Send;
+    /// Type of hash algorithm.
     type ConsensusHash: Clone
         + Default
         + HashAlgo<HashID = Self::ConsensusHashID>
         + Send;
+    /// Type of errors that can occur creating an ID generator.
     type ConsensusIDsCreateError: Debug + Display + ScopedError;
 }
 
+/// Type trait for consensus messages.
 pub trait ConsensusMsgTypes: ConsensusBaseTypes {
+    /// Type of authenticated consensus messages.
     type ConsensusAuthMsg: AuthNedDestruct<
             Self::ConsensusPrin,
             ConsensusCtl<
@@ -85,8 +105,11 @@ pub trait ConsensusMsgTypes: ConsensusBaseTypes {
         >;
 }
 
+/// Type trait for client messages.
 pub trait ClientsMsgTypes: ConsensusBaseTypes {
+    /// Type of principals for clients.
     type ClientsPrin: Clone + Debug + Display + Eq + Hash + Send + Sync;
+    /// Type of authenticated client messages.
     type ClientsAuthMsg: AuthNedDestruct<
             Self::ClientsPrin,
             XactBlobBatch<
@@ -97,7 +120,9 @@ pub trait ClientsMsgTypes: ConsensusBaseTypes {
         >;
 }
 
+/// Type trait for processor messages.
 pub trait ProcessorsMsgTypes: ConsensusBaseTypes {
+    /// Type of principals for processors.
     type ProcessorsPrin: Clone
         + Debug
         + Display
@@ -107,6 +132,7 @@ pub trait ProcessorsMsgTypes: ConsensusBaseTypes {
         + Serialize
         + Send
         + Sync;
+    /// Type of authenticated processor messages.
     type ProcessorsAuthMsg: AuthNedDestruct<
             Self::ProcessorsPrin,
             XactBlobBatch<
@@ -117,30 +143,51 @@ pub trait ProcessorsMsgTypes: ConsensusBaseTypes {
         >;
 }
 
+/// Top-level type-trait for the peer component.
 pub trait PeerComponentTypes:
     ConsensusMsgTypes + ClientsMsgTypes + ProcessorsMsgTypes + Sized {
+    /// Type of contexts
     type Ctx: 'static + Clone + NSNameCachesCtx + Send;
+    /// Type of configuration object for session authenticators for
+    /// the client bus.
     type ClientsSessAuthConfig: Clone
         + for<'a> Deserialize<'a>
         + Serialize
         + Send;
+    /// Type of configuration object for application-level message
+    /// authenticators for the client bus.
     type ClientsMsgAuthConfig: for<'a> Deserialize<'a> + Serialize;
+    /// Type of configuration object for large-object protocol message
+    /// authenticators for the client bus.
     type ClientsLargeObjMsgAuthConfig: for<'a> Deserialize<'a>
         + Serialize
         + Send;
+    /// Type of configuration objects for hash algorithms for the
+    /// large-object protocol for the client bus.
     type ClientsHashConfig: Default + for<'a> Deserialize<'a> + Serialize;
+    /// Type of configuration objects for ID generators for the
+    /// large-object protocol for the client bus.
     type ClientsIDsConfig: Default + for<'a> Deserialize<'a> + Serialize;
+    /// Type of configuration objects for
+    /// [`DatagramXfrm`](constellation_common::net::DatagramXfrm)s for
+    /// UDP sockets for the client bus.
     type ClientsUDPConfig: Clone
         + Default
         + for<'a> Deserialize<'a>
         + Serialize
         + Send;
+    /// Type of configuration objects for
+    /// [`DatagramXfrm`](constellation_common::net::DatagramXfrm)s for
+    /// Unix sockets for the client bus.
     type ClientsUnixConfig: Clone
         + Default
         + for<'a> Deserialize<'a>
         + Serialize
         + Send;
+    /// Type of configuration object for epoch generators for the
+    /// client bus.
     type ClientsEpochsConfig: Default + for<'a> Deserialize<'a> + Serialize;
+    /// Type trait for the dispatch bus for client communications.
     type ClientsBusTypes: 'static
         + DispatchLargeObjBusTypes<
             Self::Ctx,
@@ -156,27 +203,46 @@ pub trait PeerComponentTypes:
             LargeObjMsgAuthConfig = Self::ClientsLargeObjMsgAuthConfig,
             DispTypes = ClientsSessionDispatchTypes<Self>
         >;
+    /// Type of configuration object for session authenticators for
+    /// the processor bus.
     type ProcessorsSessAuthConfig: Clone
         + for<'a> Deserialize<'a>
         + Serialize
         + Send;
+    /// Type of configuration object for application-level message
+    /// authenticators for the processor bus.
     type ProcessorsMsgAuthConfig: for<'a> Deserialize<'a> + Serialize;
+    /// Type of configuration object for large-object protocol message
+    /// authenticators for the processor bus.
     type ProcessorsLargeObjMsgAuthConfig: for<'a> Deserialize<'a>
         + Serialize
         + Send;
+    /// Type of configuration objects for hash algorithms for the
+    /// large-object protocol for the processor bus.
     type ProcessorsHashConfig: Default + for<'a> Deserialize<'a> + Serialize;
+    /// Type of configuration objects for ID generators for the
+    /// large-object protocol for the processor bus.
     type ProcessorsIDsConfig: Default + for<'a> Deserialize<'a> + Serialize;
+    /// Type of configuration objects for
+    /// [`DatagramXfrm`](constellation_common::net::DatagramXfrm)s for
+    /// UDP sockets for the processor bus.
     type ProcessorsUDPConfig: Clone
         + Default
         + for<'a> Deserialize<'a>
         + Serialize
         + Send;
+    /// Type of configuration objects for
+    /// [`DatagramXfrm`](constellation_common::net::DatagramXfrm)s for
+    /// Unix sockets for the processor bus.
     type ProcessorsUnixConfig: Clone
         + Default
         + for<'a> Deserialize<'a>
         + Serialize
         + Send;
+    /// Type of configuration object for epoch generators for the
+    /// processor bus.
     type ProcessorsEpochsConfig: Default + for<'a> Deserialize<'a> + Serialize;
+    /// Type trait for the dispatch bus for processor communications.
     type ProcessorsBusTypes: 'static
         + DispatchLargeObjBusTypes<
             Self::Ctx,
@@ -192,37 +258,61 @@ pub trait PeerComponentTypes:
             LargeObjMsgAuthConfig = Self::ProcessorsLargeObjMsgAuthConfig,
             DispTypes = ProcessorsSessionDispatchTypes<Self>
         >;
+    /// Type of configuration object for session authenticators for
+    /// the consensus bus.
     type ConsensusSessAuthConfig: Clone
         + for<'a> Deserialize<'a>
         + Serialize
         + Send;
+    /// Type of configuration object for application-level message
+    /// authenticators for the consensus bus.
     type ConsensusMsgAuthConfig: for<'a> Deserialize<'a> + Serialize + Send;
+    /// Type of errors that can occur creating application-level
+    /// message authenticators for the consensus bus.
     type ConsensusMsgAuthCreateError: Debug + Display;
+    /// Type of configuration object for large-object protocol message
+    /// authenticators for the consensus bus.
     type ConsensusLargeObjMsgAuthConfig: for<'a> Deserialize<'a>
         + Serialize
         + Send;
+    /// Type of configuration objects for hash algorithms for the
+    /// large-object protocol for the consensus bus.
     type ConsensusHashConfig: Default + for<'a> Deserialize<'a> + Serialize;
+    /// Type of errors that can occur creating hash algorithms for the
+    /// large-object protocol for the consensus bus.
     type ConsensusHashCreateError: Debug + Display;
+    /// Type of configuration objects for ID generators for the
+    /// large-object protocol for the consensus bus.
     type ConsensusIDsConfig: Default + for<'a> Deserialize<'a> + Serialize;
+    /// Type of configuration objects for
+    /// [`DatagramXfrm`](constellation_common::net::DatagramXfrm)s for
+    /// UDP sockets for the consensus bus.
     type ConsensusUDPConfig: Clone
         + Default
         + for<'a> Deserialize<'a>
         + Serialize
         + Send;
+    /// Type of configuration objects for
+    /// [`DatagramXfrm`](constellation_common::net::DatagramXfrm)s for
+    /// Unix sockets for the consensus bus.
     type ConsensusUnixConfig: Clone
         + Default
         + for<'a> Deserialize<'a>
         + Serialize
         + Send;
+    /// Type of configuration object for epoch generators for the
+    /// consensus bus.
     type ConsensusEpochsConfig: Default
         + for<'a> Deserialize<'a>
         + Serialize
         + Send;
+    /// Type of name resolvers used for the consensus bus.
     type ConsensusResolverConfig: Clone
         + Default
         + for<'a> Deserialize<'a>
         + Serialize
         + Send;
+    /// Type trait for the multicast bus for consensus communications.
     type ConsensusBusTypes: 'static
         + MulticastLargeObjBusTypes<
             Self::Ctx,
@@ -333,16 +423,20 @@ use crate::component::StandaloneCtx;
 use crate::processors::ProcessorSessionRecvError;
 
 #[cfg(feature = "standalone")]
+#[doc(hidden)]
 #[derive(Clone)]
 pub struct StandalonePeerTypes;
 
 #[cfg(feature = "standalone")]
+#[doc(hidden)]
 pub struct StandaloneClientsBusTypes;
 
 #[cfg(feature = "standalone")]
+#[doc(hidden)]
 pub struct StandaloneProcessorsBusTypes;
 
 #[cfg(feature = "standalone")]
+#[doc(hidden)]
 pub struct StandaloneConsensusBusTypes;
 
 #[cfg(feature = "standalone")]

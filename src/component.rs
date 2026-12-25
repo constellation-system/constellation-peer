@@ -16,6 +16,12 @@
 // License along with this program.  If not, see
 // <https://www.gnu.org/licenses/>.
 
+//! Peer component.
+//!
+//! This module provides the top-level implementation of the peer
+//! component, [`PeerComponent`].  This manages a Constellation
+//! peer node, and can be embedded in a larger application.
+
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::convert::Infallible;
@@ -69,6 +75,152 @@ use crate::state::ProcessorEntry;
 use crate::state::ProcessorIdx;
 use crate::types::PeerComponentTypes;
 
+/// Constellation peer component implementation.
+///
+/// This is a Constellation peer node that can be embedded into
+/// an application.  It requires only a context object that provides
+/// an
+/// [`NSNameCaches`](constellation_channels::resolve::cache::NSNameCachesCtx)
+/// implementation.
+///
+/// # Usage
+///
+/// The `PeerComponent` is created from a configuration object
+/// and a context using the [`create`](PeerComponent::create)
+/// function, then launched with the
+/// [`start`](PeerComponent::start) function.  After this, the
+/// consensus component will run independently in a separate thread
+/// until it shuts down, or the [`ShutdownFlag`] given to
+/// [`start`](PeerComponent::start) is signalled.
+///
+/// The [`PeerComponentCleanup`] produced by
+/// [`start`](PeerComponent::start) is used to join the
+/// underlying threads.
+///
+/// # Functionality
+///
+/// Once [`start`](PeerComponent::start)ed, a peer node is
+/// described by the configuration object given as an argument to
+/// [`create`](PeerComponent::create) is brought into existence.
+///
+/// ## Setup
+///
+/// The new node will immediately attempt to set up any sockets mandated
+/// by the configuration and begin listening on them.  The behavior
+/// regarding incoming connections will vary depending on the exact
+/// nature of the socket:
+///
+/// - Sockets specified for the consensus protocol's multicast bus will reject
+///   sessions that do not authenticate as one of the counterparties identified
+///   in the configuration (aside from `self-party`, which represents this node)
+///
+/// - Sockets specified by the dispatch buses for processor and client
+///   communications will accept any connection that passes session
+///   authentication for the respective bus, dispatching a processor or client
+///   session.
+///
+/// ## Operation
+///
+/// The peer node's primary task is to manage the execution of
+/// transactions requested by clients and/or processors.  To do this
+/// it maintains a set of processor sessions, to which are associated
+/// transaction classes.
+///
+/// At present, the mapping of transaction classes to processors is
+/// static.  Incoming processor sessions will be matched to this
+/// mapping and subsequently used to dispatch transactions of the
+/// appropriate classes.
+///
+/// Client connections will be dispatched as sessions, which can
+/// subsequently receive transaction requests.  Any such request will
+/// automatically subscribe the client to notifications about that
+/// transaction request.
+///
+/// The peer node maintains a set of consensus nodes it will use to
+/// dispatch consensus requests as needed.
+///
+/// Communication between peers is as yet unimplemented, but planned
+/// for future versions.
+///
+/// ## Transaction Processing
+///
+/// The following describes the workflow for processing a transaction
+/// request:
+///
+/// 1. A transaction request is received from a client, which is
+/// identified by a hash of its content.
+///
+///    - If a tombstone exists for this hash, the transaction is rejected as a
+///      duplicate and reported back to the client.
+///
+///    - If an unmatched hash for a committed transaction round is found to
+///      match this transaction, then it will be immediately submitted to
+///      transaction processing with a consensus round.
+///
+///    - Otherwise, a transaction request is created, and the client is
+///      automatically subscribed for notifications, with an acceptance
+///      automatically set to be sent.
+///
+/// 1. The transaction's reported effects are checked to see if the transaction
+///    can be processed without a consensus round.
+///
+///    - If the transaction reports an *empty* effect constraint set constraint
+///      (hard or soft), the transaction will be attempted without a consensus
+///      round.
+///
+///    - If the transaction omits any effect constraints, it will also be
+///      attempted without a consensus round.
+///
+///    - Otherwise, the transaction will be directly submitted to consensus.
+///
+/// 1. If the transaction is eligble for processing without a consensus round,
+///    it will be submitted to the relevant transaction processor.
+///
+///    1. If no transaction processor is available, the transaction will be
+///       deferred until one is available.
+///
+///    1. The transaction will be submitted for processing.  This can have one
+///       of several outcomes:
+///
+///       - If the transaction succeeds without generating any effects, it will
+///         be marked as complete.
+///
+///       - If the transaction generates effects, the result will depend on the
+///         effect constraints:
+///
+///         - If hard effect constraints were specified, the transaction will
+///           fail with an effect violation, which will be reported back to the
+///           client immediately.
+///
+///         - Otherwise, the transaction will be submitted to consensus.
+///
+///       - If the transaction fails with any other error, it will reported back
+///         to the client immediately.
+///
+/// 1. If the transaction needs to be submitted to consensus, it will be batched
+///    and submitted.  After that, it will wait for a consensus round to be
+///    generated.
+///
+/// 1. When consensus reports a new consensus round, all waiting transactions
+///    will be checked against the new round.
+///
+///    - Any waiting transactions found in the round will be assigned the
+///      linearization point specified by the round and submitted to transaction
+///      processing.
+///
+///    - Any hashes in the round *not* matched against a waiting transaction
+///      will be added to the set of unmatched hashes.
+///
+/// 1. All transactions matched to a consensus round will be processed in order.
+///
+///    1. If no transaction processor is available, the transaction will be
+///       deferred until one is available.
+///
+///    1. Processing will stop at the first unmatched hash, or the first
+///       deferred transaction.
+///
+///    1. The transaction will be submitted for processing.  The result will be
+///       reported back to the client.
 pub struct PeerComponent<Types>
 where
     Types: PeerComponentTypes {
@@ -85,6 +237,10 @@ where
     clients_notify: Notify
 }
 
+/// Cleanup handle for [`PeerComponent`].
+///
+/// This is produced by [`start`](PeerComponent::start), and is
+/// used to join the underlying threads.
 pub struct PeerComponentCleanup<Types>
 where
     Types: PeerComponentTypes {
@@ -96,6 +252,10 @@ where
         DispatchLargeObjBus<Types::ClientsBusTypes, Types::Ctx>
 }
 
+/// Error cleanup handle for [`PeerComponent`].
+///
+/// This is produced by [`start`](PeerComponent::start) if an
+/// error occurs, and is used to join the underlying threads.
 pub struct PeerComponentErrorCleanup<Types>
 where
     Types: PeerComponentTypes {
@@ -108,26 +268,69 @@ where
         Option<DispatchLargeObjBus<Types::ClientsBusTypes, Types::Ctx>>
 }
 
+/// Errors that can occur creating a [`PeerComponent`]
 #[derive(Debug)]
 pub enum PeerComponentCreateError {
-    IO { err: std::io::Error },
-    Duplicate { class: Uuid, instance: usize }
+    /// A low-level I/O error occurred.
+    IO {
+        /// The low-level I/O error that occurred.
+        err: std::io::Error
+    },
+    /// A transaction class was assigned to multiple processors.
+    Duplicate {
+        /// The transaction class ID.
+        class: Uuid,
+        /// The instance number.
+        instance: usize
+    }
 }
 
+/// Errors that can occur starting a [`PeerComponent`]
 #[derive(Debug)]
 pub enum PeerComponentRunError<Processor, Client, Consensus> {
-    ProcessorBus { err: Processor },
-    ClientBus { err: Client },
-    ConsensusBus { err: Consensus },
-    ProcessorStart { err: std::io::Error },
-    ClientStart { err: std::io::Error },
-    ConsensusStart { err: std::io::Error }
+    /// Error occurred creating the processor bus.
+    ProcessorBus {
+        /// The error that occurred creating the processor bus.
+        err: Processor
+    },
+    /// Error occurred creating the client bus.
+    ClientBus {
+        /// The error that occurred creating the client bus.
+        err: Client
+    },
+    /// Error occurred creating the consensus bus.
+    ConsensusBus {
+        /// The error that occurred creating the consensus bus.
+        err: Consensus
+    },
+    /// Error occurred starting the processor bus.
+    ProcessorStart {
+        /// The error that occurred starting the processor bus.
+        err: std::io::Error
+    },
+    /// Error occurred starting the client bus.
+    ClientStart {
+        /// The error that occurred starting the client bus.
+        err: std::io::Error
+    },
+    /// Error occurred starting the consensus bus.
+    ConsensusStart {
+        /// The error that occurred starting the consensus bus.
+        err: std::io::Error
+    }
 }
 
 impl<Types> PeerComponent<Types>
 where
     Types: 'static + PeerComponentTypes
 {
+    /// Create a `PeerComponent`.
+    ///
+    /// # Parameters
+    ///
+    /// - `config`: The configuration object.
+    ///
+    /// - `ctx`: The context.
     pub fn create(
         config: PeerConfig<
             Types::ClientsHashConfig,
@@ -272,6 +475,11 @@ where
         })
     }
 
+    /// Start the `PeerComponent`.
+    ///
+    /// # Parameters
+    ///
+    /// - `shutdown`: [`ShutdownFlag`] used to signal shutdown.
     pub fn start(
         self,
         shutdown: ShutdownFlag
@@ -382,6 +590,8 @@ impl<Types> PeerComponentErrorCleanup<Types>
 where
     Types: PeerComponentTypes
 {
+    /// Clean up the runtime for the [`PeerComponent`] and join all
+    /// threads.
     pub fn cleanup(self) {
         let PeerComponentErrorCleanup {
             clients_bus_cleanup,
@@ -414,6 +624,8 @@ impl<Types> PeerComponentCleanup<Types>
 where
     Types: PeerComponentTypes
 {
+    /// Clean up the runtime for the [`PeerComponent`] and join all
+    /// threads.
     pub fn cleanup(self) {
         let PeerComponentCleanup {
             clients_bus_cleanup,
@@ -472,6 +684,7 @@ where
 }
 
 #[cfg(feature = "standalone")]
+#[doc(hidden)]
 #[derive(Clone)]
 pub struct StandaloneCtx {
     caches: ThreadedNSNameCaches
@@ -489,12 +702,14 @@ impl NSNameCachesCtx for StandaloneCtx {
 }
 
 #[cfg(feature = "standalone")]
+#[doc(hidden)]
 pub struct StandaloneCreateCleanup {
     shutdown: ShutdownFlag,
     caches_join: JoinHandle<()>
 }
 
 #[cfg(feature = "standalone")]
+#[doc(hidden)]
 pub struct StandaloneCreateErrorCleanup {
     caches: Option<StandaloneCreateCleanup>
 }
@@ -658,4 +873,5 @@ where
 use crate::types::StandalonePeerTypes;
 
 #[cfg(feature = "standalone")]
+#[doc(hidden)]
 pub type StandalonePeerComponent = PeerComponent<StandalonePeerTypes>;

@@ -58,7 +58,7 @@ use crate::config::PeerStateConfig;
 use crate::types::ClientsMsgTypes;
 
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct ProcessorIdx(usize);
+pub(crate) struct ProcessorIdx(usize);
 
 /// Stage of a pending transaction.
 enum PendingXactStage {
@@ -794,7 +794,7 @@ where
         // Scan pre-commit requests.
         let mut xacts = self.xacts.lock().map_err(|_| MutexPoison)?;
         let mut reqs = Vec::with_capacity(xacts.len());
-        let mut notifies = Vec::with_capacity(xacts.len());
+        let notifies = Vec::with_capacity(xacts.len());
         let mut curr = None;
         let now = Instant::now();
 

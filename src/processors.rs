@@ -39,12 +39,10 @@ use constellation_common::sync::NotifyFlag;
 use constellation_component_common::bus::dispatch::SessionDispatch;
 use constellation_component_common::bus::types::SessionDispatchTypes;
 use constellation_component_common::xact::XactBlobBatch;
-use constellation_component_common::xact::XactBlobBatchCodec;
 use constellation_component_common::xact::XactNotifyState;
 use constellation_streams::frags::Frags;
 use constellation_streams::large_obj::LargeObjMsgs;
 use constellation_streams::large_obj::LargeObjProtoAddOutboundError;
-use constellation_streams::large_obj::LargeObjProtoCreateError;
 use constellation_streams::large_obj::LargeObjSender;
 use log::debug;
 use log::error;
@@ -102,16 +100,9 @@ where
 }
 
 #[derive(Debug)]
-pub enum ProcessorSessionDispatchError<Prin, Encoder, Decoder, IDs> {
-    Proto {
-        err: LargeObjProtoCreateError<Encoder, Decoder, IDs>
-    },
-    Exists {
-        prin: Prin
-    },
-    Unknown {
-        prin: Prin
-    },
+pub enum ProcessorSessionDispatchError<Prin> {
+    Exists { prin: Prin },
+    Unknown { prin: Prin },
     MutexPoison
 }
 
@@ -343,22 +334,7 @@ impl<Types> SessionDispatch<ProcessorsSessionDispatchTypes<Types>>
 where
     Types: ProcessorsMsgTypes + ClientsMsgTypes
 {
-    type SessionError = ProcessorSessionDispatchError<
-        Types::ProcessorsPrin,
-        <XactBlobBatchCodec<
-            u128,
-            Types::ConsensusHash,
-            Types::ConsensusSeal,
-            Types::ConsensusSealCodec
-        > as Create>::CreateError,
-        <XactBlobBatchCodec<
-            u128,
-            Types::ConsensusHash,
-            Types::ConsensusSeal,
-            Types::ConsensusSealCodec
-        > as Create>::CreateError,
-        Types::ConsensusIDsCreateError
-    >;
+    type SessionError = ProcessorSessionDispatchError<Types::ProcessorsPrin>;
 
     fn session(
         &self,
@@ -416,17 +392,10 @@ where
     }
 }
 
-impl<Prin, Encoder, Decoder, IDs> ScopedError
-    for ProcessorSessionDispatchError<Prin, Encoder, Decoder, IDs>
-where
-    Encoder: ScopedError,
-    Decoder: ScopedError,
-    IDs: ScopedError
-{
+impl<Prin> ScopedError for ProcessorSessionDispatchError<Prin> {
     #[inline]
     fn scope(&self) -> ErrorScope {
         match self {
-            ProcessorSessionDispatchError::Proto { err } => err.scope(),
             ProcessorSessionDispatchError::Unknown { .. } |
             ProcessorSessionDispatchError::Exists { .. } |
             ProcessorSessionDispatchError::MutexPoison => {
@@ -436,13 +405,9 @@ where
     }
 }
 
-impl<Prin, Encoder, Decoder, IDs> Display
-    for ProcessorSessionDispatchError<Prin, Encoder, Decoder, IDs>
+impl<Prin> Display for ProcessorSessionDispatchError<Prin>
 where
-    Prin: Display,
-    Encoder: Display,
-    Decoder: Display,
-    IDs: Display
+    Prin: Display
 {
     #[inline]
     fn fmt(
@@ -450,7 +415,6 @@ where
         f: &mut Formatter<'_>
     ) -> Result<(), Error> {
         match self {
-            ProcessorSessionDispatchError::Proto { err } => err.fmt(f),
             ProcessorSessionDispatchError::Unknown { prin } => {
                 write!(f, "no processor associated with {}", prin)
             }

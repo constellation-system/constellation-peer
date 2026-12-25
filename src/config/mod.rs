@@ -16,6 +16,14 @@
 // License along with this program.  If not, see
 // <https://www.gnu.org/licenses/>.
 
+//! Configuration objects.
+//!
+//! This module provides configuration objects for creating various
+//! types in this crate.  Configuration objects support
+//! serialization/deserialization through [`serde`], and are designed
+//! specifically to be serialized and deserialized as YAML using
+//! `yaml_serde`.
+
 use std::time::Duration;
 
 use constellation_channels::config::ThreadedNSNameCachesConfig;
@@ -29,6 +37,24 @@ use serde::Deserialize;
 use serde::Serialize;
 use uuid::Uuid;
 
+/// Configuration object for the peer component.
+///
+/// # YAML Format
+///
+/// The YAML format has the following fields:
+///
+/// - `clients`: A [`ClientsConfig`], giving the configuration for communication
+///   with the clients.
+///
+/// - `processors:` A [`ProcessorConfig`], giving the configuration for
+///   communication with the processors, and the mapping of transaction
+///   processors to principals.
+///
+/// - `consensus`: A [`ConsensusConfig`], giving the configuration for
+///   communication with the consensus nodes.
+///
+/// Additionally, the YAML format incorporates fields from a
+/// [`PeerStateConfig`].
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename = "peer-config")]
 #[serde(rename_all = "kebab-case")]
@@ -119,6 +145,24 @@ pub struct PeerConfig<
     state: PeerStateConfig
 }
 
+/// Configuration object for peer states.
+///
+/// # YAML Format
+///
+/// The YAML format has the following fields, all of which are optional:
+///
+/// - `tombstone-duration`: How long to keep tombstones for transactions.  These
+///   will prevent the same operations from being executed multiple times.
+///
+/// - `transactions-size-hint`: The estimated maximum number of transactions
+///   live at any point.
+///
+/// - `seals-size-hint`: The estimated maximum number of consensus seals
+///   awaiting transactions at any point.
+///
+/// - `retry`: Retry configuration.
+///
+/// - `resubmit`: Retry configuration for resubmitting requests.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename = "peer-state-config")]
 #[serde(rename_all = "kebab-case")]
@@ -136,6 +180,19 @@ pub struct PeerStateConfig {
     resubmit: Retry
 }
 
+/// Configuration for a transaction class identifier.
+///
+/// This can be either a UUID or a text name.  Text names will be
+/// turned into UUIDs according to the standard convention for doing
+/// so.
+///
+/// # YAML Format
+///
+/// The YAML format has the following variants:
+///
+/// - `uuid`: A UUID.
+///
+/// - `name`: A string name.
 #[derive(
     Clone, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize,
 )]
@@ -153,6 +210,29 @@ pub enum ClassIDConfig {
     Name { name: String }
 }
 
+/// Configuration object for a transaction class.
+///
+/// # YAML Format
+///
+/// - `instances`: An array of instance numbers.
+///
+/// - `versions`: An array of version ranges.
+///
+/// Additionally, the YAML format directly incorporates a [`ClassIDConfig`].
+///
+/// ## Examples
+///
+/// The following shows an example with a name:
+/// ```yaml
+/// name: org.constellation.example
+/// versions: ["*"]
+/// ```
+///
+/// The following shows the equivalent example with a UUID:
+/// ```yaml
+/// uuid: 4f1644ec-26f8-5550-a89f-c8b6649daa1b
+/// versions: ["*"]
+/// ```
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename = "class")]
 #[serde(rename_all = "kebab-case")]
@@ -167,6 +247,25 @@ pub struct ClassConfig {
     versions: Vec<VersionRangeConfig>
 }
 
+/// Configuration object for a transaction processor.
+///
+/// # YAML Format
+///
+/// The YAML format contains the following fields:
+///
+/// - `classes`: An array of [`ClassConfig`]s representing transaction classes.
+///
+/// - `prin`: The principal that handles these transaction classes.
+///
+/// ## Example
+///
+/// The following shows a basic example:
+/// ```yaml
+/// principal: test-processor
+/// classes:
+///   - name: org.constellation.example
+///     versions: ["*"]
+/// ```
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename = "processor")]
 #[serde(rename_all = "kebab-case")]
@@ -177,6 +276,25 @@ pub struct ProcessorConfig<Prin> {
     principal: Prin
 }
 
+/// Configuration object for processor-to-transaction class mappings.
+///
+/// # YAML Format
+///
+/// The YAML format has one variant:
+///
+/// - `static`: A static mapping of transaction classes to principals,
+///   represented by an array of [`ProcessorConfig`]s.
+///
+/// ## Example
+///
+/// The following shows a basic example:
+/// ```yaml
+/// static:
+///   - principal: test-processor
+///     classes:
+///       - name: org.constellation.example
+///         versions: ["*"]
+/// ```
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(untagged)]
 pub enum ProcessorClassesConfig<Prin> {
@@ -186,6 +304,15 @@ pub enum ProcessorClassesConfig<Prin> {
     }
 }
 
+/// Configuration object for transaction processors.
+///
+/// # YAML Format
+///
+/// The YAML format incorporates fields from a
+/// [`DispatchLargeObjBusConfig`], which describes the dispatch bus
+/// used for communications with processors, and a
+/// [`ProcessorClassesConfig`], which describes the mapping to
+/// transaction processors.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename = "processors-config")]
 #[serde(rename_all = "kebab-case")]
@@ -224,6 +351,13 @@ pub struct ProcessorsConfig<
     processors: ProcessorClassesConfig<Prin>
 }
 
+/// Configuration object for clients.
+///
+/// # YAML Format
+///
+/// The YAML format incorporates fields from a
+/// [`DispatchLargeObjBusConfig`], which describes the dispatch bus
+/// used for communication with clients.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename = "clients")]
 #[serde(rename_all = "kebab-case")]
@@ -258,6 +392,13 @@ pub struct ClientsConfig<
     >
 }
 
+/// Configuration object for consensus nodes.
+///
+/// # YAML Format
+///
+/// The YAML format incorporates fields from a
+/// [`MulticastLargeObjBusConfig`], which describes the multicast bus
+/// used for communication with consensus nodes.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename = "consensus")]
 #[serde(rename_all = "kebab-case")]
@@ -297,6 +438,16 @@ pub struct ConsensusConfig<
     >
 }
 
+/// Top-level configuration object for a standalone peer component.
+///
+/// # YAML Format
+///
+/// The YAML format has the following fields:
+///
+/// - `name-caches`: A [`ThreadedNSNameCachesConfig`] for the name caches.
+///
+/// Additionally, the YAML format incorporates fields from a
+/// [`PeerConfig`], giving the configuration for the peer component.
 #[cfg(feature = "standalone")]
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename = "peer-config")]
@@ -396,6 +547,23 @@ impl Default for PeerStateConfig {
 }
 
 impl PeerStateConfig {
+    /// Create a `PeerStateConfig` from its components
+    ///
+    /// # Parameters
+    ///
+    /// - `tombstone-duration`: How long to keep tombstones for transactions.
+    ///   These will prevent the same operations from being executed multiple
+    ///   times.
+    ///
+    /// - `transactions-size-hint`: The estimated maximum number of transactions
+    ///   live at any point.
+    ///
+    /// - `seals-size-hint`: The estimated maximum number of consensus seals
+    ///   awaiting transactions at any point.
+    ///
+    /// - `retry`: Retry configuration.
+    ///
+    /// - `resubmit`: Retry configuration for resubmitting requests.
     #[inline]
     pub fn new(
         tombstone_duration: Duration,
@@ -413,26 +581,28 @@ impl PeerStateConfig {
         }
     }
 
+    /// Get the duration for tombstones for transactions.
     #[inline]
     pub fn tombstone_duration(&self) -> Duration {
         self.tombstone_duration
     }
 
-    #[inline]
-    pub fn default_tombstone_duration() -> Duration {
-        Duration::from_secs(30)
-    }
-
-    #[inline]
-    pub fn default_retry() -> Retry {
-        Retry::TERRESTRIAL_NETWORK_DEFAULT.clone()
-    }
-
-    #[inline]
-    pub fn default_resubmit() -> Retry {
-        Retry::TERRESTRIAL_NETWORK_RESUBMIT_DEFAULT.clone()
-    }
-
+    /// Decompose this `PeerStateConfig` into its components
+    ///
+    /// # Return Value
+    ///
+    /// Returns a tuple consisting of the following:
+    ///
+    /// 1. How long to keep tombstones for transactions.
+    ///
+    /// 1. The estimated maximum number of transactions live at any point.
+    ///
+    /// 1. The estimated maximum number of consensus seals awaiting transactions
+    ///    at any point.
+    ///
+    /// 1. Retry configuration.
+    ///
+    /// 1. Retry configuration for resubmitting requests.
     #[inline]
     pub fn take(
         self
@@ -444,6 +614,18 @@ impl PeerStateConfig {
             self.retry,
             self.resubmit
         )
+    }
+
+    fn default_tombstone_duration() -> Duration {
+        Duration::from_secs(30)
+    }
+
+    fn default_retry() -> Retry {
+        Retry::TERRESTRIAL_NETWORK_DEFAULT.clone()
+    }
+
+    fn default_resubmit() -> Retry {
+        Retry::TERRESTRIAL_NETWORK_RESUBMIT_DEFAULT.clone()
     }
 }
 
@@ -460,6 +642,21 @@ impl From<ClassIDConfig> for Uuid {
 }
 
 impl ClassConfig {
+    /// Create a `ClassConfig` from its components.
+    ///
+    /// # Type Parameters
+    ///
+    /// - `I`: [`Iterator`] over instance numbers.
+    ///
+    /// - `J`: [`Iterator`] over version ranges.
+    ///
+    /// # Parameters
+    ///
+    /// - `id`: The transaction class ID.
+    ///
+    /// - `instances`: The set of instance numbers.
+    ///
+    /// - `versions`: The set of version ranges.
     pub fn new<I, J>(
         id: ClassIDConfig,
         instances: I,
@@ -478,21 +675,35 @@ impl ClassConfig {
         }
     }
 
+    /// Get the class ID configuration.
     #[inline]
     pub fn id(&self) -> &ClassIDConfig {
         &self.id
     }
 
+    /// Get the set of instance numbers.
     #[inline]
     pub fn instances(&self) -> &[usize] {
         &self.instances
     }
 
+    /// Get the set of version ranges.
     #[inline]
     pub fn versions(&self) -> &[VersionRangeConfig] {
         &self.versions
     }
 
+    /// Decompose this `ClassConfig` into its components.
+    ///
+    /// # Return Value
+    ///
+    /// Returns a tuple consisting of the following:
+    ///
+    /// 1. The transaction class ID.
+    ///
+    /// 1. The set of instance numbers.
+    ///
+    /// 1. The set of version ranges.
     #[inline]
     pub fn take(self) -> (ClassIDConfig, Vec<usize>, Vec<VersionRangeConfig>) {
         (self.id, self.instances, self.versions)
@@ -504,6 +715,13 @@ impl ClassConfig {
 }
 
 impl<Prin> ProcessorConfig<Prin> {
+    /// Create a `ProcessorConfig` from its components.
+    ///
+    /// # Parameters
+    ///
+    /// - `principal`: The principal for the transaction processor.
+    ///
+    /// - `classes`: The transaction classes handled by this processor.
     pub fn new(
         principal: Prin,
         classes: Vec<ClassConfig>
@@ -514,16 +732,27 @@ impl<Prin> ProcessorConfig<Prin> {
         }
     }
 
+    /// Get the principal for the transaction processor.
     #[inline]
     pub fn principal(&self) -> &Prin {
         &self.principal
     }
 
+    /// Get the transaction classes handled by this processor.
     #[inline]
     pub fn classes(&self) -> &[ClassConfig] {
         &self.classes
     }
 
+    /// Decompose this `ProcessorConfig` into its components.
+    ///
+    /// # Return Value
+    ///
+    /// Returns a tuple consisting of the following:
+    ///
+    /// 1. The principal for the transaction processor.
+    ///
+    /// 1. The transaction classes handled by this processor.
     #[inline]
     pub fn take(self) -> (Prin, Vec<ClassConfig>) {
         (self.principal, self.classes)
@@ -606,6 +835,19 @@ where
     ConsensusResolver: Default,
     ConsensusEpochs: Default
 {
+    /// Create a `PeerConfig` from its components.
+    ///
+    /// # Parameters
+    ///
+    /// - `clients`: Configuration for communications with the clients.
+    ///
+    /// - `processors`: Configuration for communications with the processors,
+    ///   and mapping of processors to transaction classes.
+    ///
+    /// - `consensus`: Configuration for communications with the consensus
+    ///   nodes.
+    ///
+    /// - `state`: Configuration for the peer state.
     #[inline]
     pub fn new(
         clients: ClientsConfig<
@@ -651,6 +893,7 @@ where
         }
     }
 
+    /// Get th configuration for communications with the clients.
     #[inline]
     pub fn clients(
         &self
@@ -667,6 +910,8 @@ where
         &self.clients
     }
 
+    /// Get the configuration for communications with the processors,
+    /// and mapping of processors to transaction classes.
     #[inline]
     pub fn processors(
         &self
@@ -684,6 +929,7 @@ where
         &self.processors
     }
 
+    /// Get the configuration for communications with the consensus nodes.
     #[inline]
     pub fn consensus(
         &self
@@ -702,11 +948,26 @@ where
         &self.consensus
     }
 
+    /// Get the configuration for the peer state.
     #[inline]
     pub fn state(&self) -> &PeerStateConfig {
         &self.state
     }
 
+    /// Decompose this `PeerConfig` into its components.
+    ///
+    /// # Return Value
+    ///
+    /// Returns a tuple consisting of the following:
+    ///
+    /// 1. Configuration for communications with the clients.
+    ///
+    /// 1. Configuration for communications with the processors, and mapping of
+    ///    processors to transaction classes.
+    ///
+    /// 1. Configuration for communications with the consensus nodes.
+    ///
+    /// 1. Configuration for the peer state.
     #[inline]
     pub fn take(
         self
@@ -771,6 +1032,12 @@ where
     Resolver: Default,
     Epochs: Default
 {
+    /// Create a `ConsensusConfig` from its components.
+    ///
+    /// # Parameters
+    ///
+    /// - `multicast`: Configuration for the bus for communication with
+    ///   consensus nodes.
     #[inline]
     pub fn new(
         multicast: MulticastLargeObjBusConfig<
@@ -793,6 +1060,7 @@ where
         }
     }
 
+    /// Get the bus configuration for communication with the consensus nodes.
     #[inline]
     pub fn multicast(
         &self
@@ -813,6 +1081,11 @@ where
         &self.multicast
     }
 
+    /// Decompose this `ConsensusConfig` into its components.
+    ///
+    /// # Return Value
+    ///
+    /// Returns a [`MulticastLargeObjBusConfig`].
     #[inline]
     pub fn take(
         self
@@ -843,6 +1116,11 @@ where
     IDs: Default,
     Epochs: Default
 {
+    /// Create a `ClientsConfig` from its components.
+    ///
+    /// # Parameters
+    ///
+    /// - `bus`: Configuration for the bus for communication with clients.
     #[inline]
     pub fn new(
         bus: DispatchLargeObjBusConfig<
@@ -861,6 +1139,7 @@ where
         ClientsConfig { bus: bus }
     }
 
+    /// Configuration for the bus for communication with clients.
     #[inline]
     pub fn bus(
         &self
@@ -879,6 +1158,11 @@ where
         &self.bus
     }
 
+    /// Decompose this `ClientsConfig` into its components.
+    ///
+    /// # Return Value
+    ///
+    /// Returns a [`DispatchLargeObjBusConfig`].
     #[inline]
     pub fn take(
         self
@@ -917,6 +1201,13 @@ where
     IDs: Default,
     Epochs: Default
 {
+    /// Create a `ProcessorsConfig` from its components.
+    ///
+    /// # Parameters
+    ///
+    /// - `bus`: Configuration for the bus for communication with processors.
+    ///
+    /// - `processors`: Mapping of processors to transaction classes.
     #[inline]
     pub fn new(
         bus: DispatchLargeObjBusConfig<
@@ -939,6 +1230,7 @@ where
         }
     }
 
+    /// Configuration for the bus for communication with processors.
     #[inline]
     pub fn bus(
         &self
@@ -957,11 +1249,21 @@ where
         &self.bus
     }
 
+    /// Get the mapping of processors to transaction classes.
     #[inline]
     pub fn processors(&self) -> &ProcessorClassesConfig<Prin> {
         &self.processors
     }
 
+    /// Decompose this `ProcessorsConfig` into its components.
+    ///
+    /// # Return Value
+    ///
+    /// Returns a tuple consisting of the following:
+    ///
+    /// 1. Configuration for the bus for communication with processors.
+    ///
+    /// 1. Mapping of processors to transaction classes.
     #[inline]
     pub fn take(
         self
@@ -1061,6 +1363,13 @@ where
     ConsensusResolver: Default,
     ConsensusEpochs: Default
 {
+    /// Create a `StandalonePeerConfig` from its components.
+    ///
+    /// # Parameters
+    ///
+    /// - `name_caches`: The configuration for the name caches.
+    ///
+    /// - `peer`: The configuration for the peer component.
     #[inline]
     pub fn new(
         name_caches: ThreadedNSNameCachesConfig,
@@ -1100,11 +1409,13 @@ where
         }
     }
 
+    /// Get the configuration for the name caches.
     #[inline]
     pub fn name_caches(&self) -> &ThreadedNSNameCachesConfig {
         &self.name_caches
     }
 
+    /// Get the configuration for the peer component.
     #[inline]
     pub fn peer(
         &self
@@ -1140,6 +1451,15 @@ where
         &self.peer
     }
 
+    /// Decompose this `StandalonePeerConfig` into its components.
+    ///
+    /// # Return Value
+    ///
+    /// Returns a tuple consisting of the following:
+    ///
+    /// 1. The configuration for the name caches.
+    ///
+    /// 1. The configuration for the peer component.
     #[inline]
     pub fn take(
         self
