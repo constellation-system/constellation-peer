@@ -15,15 +15,35 @@
 // You should have received a copy of the GNU Affero General Public
 // License along with this program.  If not, see
 // <https://www.gnu.org/licenses/>.
+
+//! Peer component for the Constellation distributed systems platform.
+//!
+//! This crate provides an embeddable consensus component that type
+//! that can be instantiated within a larger application.
+//!
+//! # The Peer Component
+//!
+//! The top-level type implementing the peer component is
+//! [`PeerComponent`](crate::component::PeerComponent).  See
+//! its documentation for details on its functionality.
+//!
+//! ## Standalone Implementation
+//!
+//! The [`PeerComponent`](crate::component::PeerComponent)
+//! type is intended for embedding into a larger application; if the
+//! `standalone` feature is enabled, then a standalone binary named
+//! `constellation_peer`, which wraps this type using the
+//! [`constellation_standalone`] crate will also be created.
+
 #![allow(clippy::redundant_field_names)]
 #![allow(clippy::too_many_arguments)]
 #![allow(clippy::type_complexity)]
 
-pub mod clients;
 pub mod component;
 pub mod config;
-pub mod consensus;
-pub mod processors;
 pub mod types;
 
+mod clients;
+mod consensus;
+mod processors;
 mod state;

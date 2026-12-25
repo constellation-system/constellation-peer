@@ -42,11 +42,9 @@ use constellation_common::sync::NotifyFlag;
 use constellation_component_common::bus::dispatch::SessionDispatch;
 use constellation_component_common::bus::types::SessionDispatchTypes;
 use constellation_component_common::xact::XactBlobBatch;
-use constellation_component_common::xact::XactBlobBatchCodec;
 use constellation_streams::frags::Frags;
 use constellation_streams::large_obj::LargeObjMsgs;
 use constellation_streams::large_obj::LargeObjProtoAddOutboundError;
-use constellation_streams::large_obj::LargeObjProtoCreateError;
 use constellation_streams::large_obj::LargeObjSender;
 use log::debug;
 use log::error;
@@ -103,13 +101,8 @@ where
 }
 
 #[derive(Debug)]
-pub enum ClientSessionDispatchError<Prin, Encoder, Decoder, IDs> {
-    Proto {
-        err: LargeObjProtoCreateError<Encoder, Decoder, IDs>
-    },
-    Exists {
-        prin: Prin
-    },
+pub enum ClientSessionDispatchError<Prin> {
+    Exists { prin: Prin },
     MutexPoison
 }
 
@@ -310,22 +303,7 @@ impl<Types> SessionDispatch<ClientsSessionDispatchTypes<Types>>
 where
     Types: ClientsMsgTypes
 {
-    type SessionError = ClientSessionDispatchError<
-        Types::ClientsPrin,
-        <XactBlobBatchCodec<
-            u128,
-            Types::ConsensusHash,
-            Types::ConsensusSeal,
-            Types::ConsensusSealCodec
-        > as Create>::CreateError,
-        <XactBlobBatchCodec<
-            u128,
-            Types::ConsensusHash,
-            Types::ConsensusSeal,
-            Types::ConsensusSealCodec
-        > as Create>::CreateError,
-        Types::ConsensusIDsCreateError
-    >;
+    type SessionError = ClientSessionDispatchError<Types::ClientsPrin>;
 
     fn session(
         &self,
@@ -378,36 +356,24 @@ where
     }
 }
 
-impl<Prin, Encoder, Decoder, IDs> ScopedError
-    for ClientSessionDispatchError<Prin, Encoder, Decoder, IDs>
-where
-    Encoder: ScopedError,
-    Decoder: ScopedError,
-    IDs: ScopedError
-{
+impl<Prin> ScopedError for ClientSessionDispatchError<Prin> {
     fn scope(&self) -> ErrorScope {
         match self {
-            ClientSessionDispatchError::Proto { err } => err.scope(),
             ClientSessionDispatchError::Exists { .. } |
             ClientSessionDispatchError::MutexPoison => ErrorScope::Unrecoverable
         }
     }
 }
 
-impl<Prin, Encoder, Decoder, IDs> Display
-    for ClientSessionDispatchError<Prin, Encoder, Decoder, IDs>
+impl<Prin> Display for ClientSessionDispatchError<Prin>
 where
-    Prin: Display,
-    Encoder: Display,
-    Decoder: Display,
-    IDs: Display
+    Prin: Display
 {
     fn fmt(
         &self,
         f: &mut Formatter<'_>
     ) -> Result<(), Error> {
         match self {
-            ClientSessionDispatchError::Proto { err } => err.fmt(f),
             ClientSessionDispatchError::Exists { prin } => {
                 write!(f, "client session already exists for {}", prin)
             }
