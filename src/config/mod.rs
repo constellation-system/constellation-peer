@@ -53,6 +53,9 @@ use uuid::Uuid;
 /// - `consensus`: A [`ConsensusConfig`], giving the configuration for
 ///   communication with the consensus nodes.
 ///
+/// - `subscriptions-size-hint`: The expected maximum number of subscriptions
+///   for a given client.
+///
 /// Additionally, the YAML format incorporates fields from a
 /// [`PeerStateConfig`].
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -142,7 +145,9 @@ pub struct PeerConfig<
     /// Configuration for the peer state.
     #[serde(default)]
     #[serde(flatten)]
-    state: PeerStateConfig
+    state: PeerStateConfig,
+    #[serde(default)]
+    subscriptions_size_hint: Option<usize>
 }
 
 /// Configuration object for peer states.
@@ -848,6 +853,9 @@ where
     ///   nodes.
     ///
     /// - `state`: Configuration for the peer state.
+    ///
+    /// - `subscriptions_size_hint`: Expected maximum number of subscriptions
+    ///   for a client.
     #[inline]
     pub fn new(
         clients: ClientsConfig<
@@ -883,9 +891,11 @@ where
             ConsensusEpochs,
             ConsensusMsgAuthN
         >,
-        state: PeerStateConfig
+        state: PeerStateConfig,
+        subscriptions_size_hint: Option<usize>
     ) -> Self {
         PeerConfig {
+            subscriptions_size_hint: subscriptions_size_hint,
             processors: processors,
             consensus: consensus,
             clients: clients,
@@ -968,6 +978,8 @@ where
     /// 1. Configuration for communications with the consensus nodes.
     ///
     /// 1. Configuration for the peer state.
+    ///
+    /// 1. Size hint for the number of live subscriptions.
     #[inline]
     pub fn take(
         self
@@ -1005,9 +1017,16 @@ where
             ConsensusEpochs,
             ConsensusMsgAuthN
         >,
-        PeerStateConfig
+        PeerStateConfig,
+        Option<usize>
     ) {
-        (self.clients, self.processors, self.consensus, self.state)
+        (
+            self.clients,
+            self.processors,
+            self.consensus,
+            self.state,
+            self.subscriptions_size_hint
+        )
     }
 }
 

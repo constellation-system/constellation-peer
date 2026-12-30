@@ -34,8 +34,8 @@ use constellation_common::config::Create;
 use constellation_common::error::ErrorScope;
 use constellation_common::error::ScopedError;
 use constellation_common::error::WithMutexPoison;
+use constellation_common::notify::NotifyFlag;
 use constellation_common::shutdown::ShutdownFlag;
-use constellation_common::sync::NotifyFlag;
 use constellation_component_common::bus::dispatch::SessionDispatch;
 use constellation_component_common::bus::types::SessionDispatchTypes;
 use constellation_component_common::xact::XactBlobBatch;
@@ -257,7 +257,7 @@ where
                    "processing notify from {}",
                    prin);
 
-            // XXX will need to authorize the seal here.
+            // ISSUE 8: will need to authenticate the seal here.
             let (hash, notify) = notify.take();
 
             match notify {
@@ -353,7 +353,7 @@ where
                "dispatching session for {}",
                prin);
 
-        if let Some(idx) = self.processors.get(&prin) {
+        if let Some(idx) = self.processors.get(prin) {
             let mut sessions = self
                 .sessions
                 .lock()

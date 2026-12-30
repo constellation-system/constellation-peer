@@ -37,8 +37,8 @@ use constellation_common::error::ErrorScope;
 use constellation_common::error::ScopedError;
 use constellation_common::error::WithMutexPoison;
 use constellation_common::hashid::HashID;
+use constellation_common::notify::NotifyFlag;
 use constellation_common::shutdown::ShutdownFlag;
-use constellation_common::sync::NotifyFlag;
 use constellation_component_common::bus::dispatch::SessionDispatch;
 use constellation_component_common::bus::types::SessionDispatchTypes;
 use constellation_component_common::xact::XactBlobBatch;
@@ -63,7 +63,8 @@ where
             HashMap<Types::ClientsPrin, ClientSession<Types::ConsensusHashID>>
         >
     >,
-    state: Arc<PeerState<Types>>
+    state: Arc<PeerState<Types>>,
+    nsubscriptions: Option<usize>
 }
 
 #[derive(Clone)]
@@ -244,7 +245,7 @@ where
                    "processing uncommitted request from {}",
                    prin);
 
-            // XXX will need to authorize the seal here.
+            // ISSUE 8: Will need to authenticate the seal here.
             let (seal, req) = req.take();
             let (class, version, instance, hash, effects, payload) = req.take();
 
@@ -288,10 +289,14 @@ impl<Types> ClientSessionDispatch<Types>
 where
     Types: ClientsMsgTypes
 {
-    pub(crate) fn new(state: Arc<PeerState<Types>>) -> Self {
+    pub(crate) fn new(
+        state: Arc<PeerState<Types>>,
+        nsubscriptions: Option<usize>
+    ) -> Self {
         let sessions = Arc::new(Mutex::new(HashMap::new()));
 
         ClientSessionDispatch {
+            nsubscriptions: nsubscriptions,
             sessions: sessions,
             state: state
         }
@@ -326,8 +331,13 @@ where
         {
             Entry::Vacant(ent) => {
                 let local_shutdown = ShutdownFlag::new();
-                // XXX use a size hint here.
-                let subscriptions = Arc::new(Mutex::new(HashSet::new()));
+                let subscriptions = match self.nsubscriptions {
+                    Some(nsubscriptions) => {
+                        HashSet::with_capacity(nsubscriptions)
+                    }
+                    None => HashSet::new()
+                };
+                let subscriptions = Arc::new(Mutex::new(subscriptions));
 
                 debug!(target: "client-session-dispatch",
                        "creating session for {}",
