@@ -149,8 +149,8 @@ use crate::types::PeerComponentTypes;
 /// The following describes the workflow for processing a transaction
 /// request:
 ///
-/// 1. A transaction request is received from a client, which is
-/// identified by a hash of its content.
+/// 1. A transaction request is received from a client, which is identified by a
+///    hash of its content.
 ///
 ///    - If a tombstone exists for this hash, the transaction is rejected as a
 ///      duplicate and reported back to the client.
@@ -534,8 +534,8 @@ where
         let state = Arc::new(state);
         let processor_dispatch =
             ProcessorSessionDispatch::new(processor_ids, state.clone());
-        let client_dispatch = ClientSessionDispatch::new(state.clone(),
-                                                         nsubscriptions);
+        let client_dispatch =
+            ClientSessionDispatch::new(state.clone(), nsubscriptions);
         let consensus_recv = ConsensusRecv::new(state.clone());
         let consensus_msgs = ConsensusMsgs::new(state.clone());
 
@@ -812,7 +812,10 @@ where
 
                     StandaloneCreateErrorCleanup { caches: None }
                 })?;
-        let ctx = StandaloneCtx { caches: caches, unsafe_mode: unsafe_mode };
+        let ctx = StandaloneCtx {
+            caches: caches,
+            unsafe_mode: unsafe_mode
+        };
         let cleanup = StandaloneCreateCleanup {
             shutdown: shutdown.clone(),
             caches_join: caches_join

@@ -32,8 +32,8 @@ use bitvec::vec::BitVec;
 use constellation_common::error::MutexPoison;
 use constellation_common::error::WithMutexPoison;
 use constellation_common::hashid::HashID;
-use constellation_common::notify::Notify;
 use constellation_common::lazy::LazyInitVec;
+use constellation_common::notify::Notify;
 use constellation_common::retry::Retry;
 use constellation_common::version::Version;
 use constellation_common::version::VersionRange;
@@ -428,7 +428,6 @@ where
                            "generating full success message for {}",
                            hash);
 
-
                     (
                         XactNotifyState::Success {
                             result: Some(res.clone()),
@@ -517,14 +516,20 @@ where
                 let next = report.when;
                 let expire = if when <= now {
                     match report.kind {
-                        PeerReportKind::Result => {
-                            self.get_notify_msg(hash, now, true, notifies,
-                                                tombstone_duration)
-                        }
-                        PeerReportKind::Notify => {
-                            self.get_notify_msg(hash, now, false, notifies,
-                                                tombstone_duration)
-                        }
+                        PeerReportKind::Result => self.get_notify_msg(
+                            hash,
+                            now,
+                            true,
+                            notifies,
+                            tombstone_duration
+                        ),
+                        PeerReportKind::Notify => self.get_notify_msg(
+                            hash,
+                            now,
+                            false,
+                            notifies,
+                            tombstone_duration
+                        )
                     }
                 } else {
                     false
@@ -1042,7 +1047,8 @@ where
         if let Some(deletes) = deletes.take() {
             for (hash, delete) in deletes {
                 if delete {
-                    let mut guard = self.xacts.lock().map_err(|_| MutexPoison)?;
+                    let mut guard =
+                        self.xacts.lock().map_err(|_| MutexPoison)?;
                     let _ = guard.remove(&hash);
 
                     debug!(target: "peer-state",

@@ -53,8 +53,8 @@ use uuid::Uuid;
 /// - `consensus`: A [`ConsensusConfig`], giving the configuration for
 ///   communication with the consensus nodes.
 ///
-/// - `subscriptions-size-hint`: The expected maximum number of
-/// subscriptions for a given client.
+/// - `subscriptions-size-hint`: The expected maximum number of subscriptions
+///   for a given client.
 ///
 /// Additionally, the YAML format incorporates fields from a
 /// [`PeerStateConfig`].
@@ -854,8 +854,8 @@ where
     ///
     /// - `state`: Configuration for the peer state.
     ///
-    /// - `subscriptions_size_hint`: Expected maximum number of
-    ///   subscriptions for a client.
+    /// - `subscriptions_size_hint`: Expected maximum number of subscriptions
+    ///   for a client.
     #[inline]
     pub fn new(
         clients: ClientsConfig<
@@ -1020,8 +1020,13 @@ where
         PeerStateConfig,
         Option<usize>
     ) {
-        (self.clients, self.processors, self.consensus, self.state,
-         self.subscriptions_size_hint)
+        (
+            self.clients,
+            self.processors,
+            self.consensus,
+            self.state,
+            self.subscriptions_size_hint
+        )
     }
 }
 

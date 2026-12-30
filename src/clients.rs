@@ -332,8 +332,9 @@ where
             Entry::Vacant(ent) => {
                 let local_shutdown = ShutdownFlag::new();
                 let subscriptions = match self.nsubscriptions {
-                    Some(nsubscriptions) =>
-                        HashSet::with_capacity(nsubscriptions),
+                    Some(nsubscriptions) => {
+                        HashSet::with_capacity(nsubscriptions)
+                    }
                     None => HashSet::new()
                 };
                 let subscriptions = Arc::new(Mutex::new(subscriptions));
