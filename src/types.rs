@@ -28,6 +28,7 @@ use std::fmt::Display;
 use std::hash::Hash;
 
 use constellation_auth::authn::AuthNedDestruct;
+use constellation_channels::channels::UnsafeModeCtx;
 use constellation_channels::resolve::cache::NSNameCachesCtx;
 use constellation_common::codec::Decoder;
 use constellation_common::codec::Encoder;
@@ -147,7 +148,7 @@ pub trait ProcessorsMsgTypes: ConsensusBaseTypes {
 pub trait PeerComponentTypes:
     ConsensusMsgTypes + ClientsMsgTypes + ProcessorsMsgTypes + Sized {
     /// Type of contexts
-    type Ctx: 'static + Clone + NSNameCachesCtx + Send;
+    type Ctx: 'static + Clone + NSNameCachesCtx + UnsafeModeCtx + Send;
     /// Type of configuration object for session authenticators for
     /// the client bus.
     type ClientsSessAuthConfig: Clone

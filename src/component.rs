@@ -36,12 +36,14 @@ use std::thread::JoinHandle;
 
 #[cfg(feature = "standalone")]
 use clap::ArgMatches;
+#[cfg(feature = "standalone")]
+use constellation_channels::channels::UnsafeModeCtx;
 use constellation_channels::resolve::cache::NSNameCachesCtx;
 use constellation_channels::resolve::cache::ThreadedNSNameCaches;
 use constellation_common::error::MutexPoison;
 use constellation_common::error::WithMutexPoison;
+use constellation_common::notify::Notify;
 use constellation_common::shutdown::ShutdownFlag;
-use constellation_common::sync::Notify;
 use constellation_common::version::FullVersion;
 use constellation_common::version::Version;
 use constellation_common::version::VersionSuffix;
@@ -234,7 +236,8 @@ where
     processors: HashMap<Uuid, ProcessorEntry>,
     processors_notify: Notify,
     consensus_notify: Notify,
-    clients_notify: Notify
+    clients_notify: Notify,
+    nsubscriptions: Option<usize>
 }
 
 /// Cleanup handle for [`PeerComponent`].
@@ -367,7 +370,8 @@ where
             clients_config,
             processors_config,
             consensus_config,
-            peer_state_config
+            peer_state_config,
+            nsubscriptions
         ) = config.take();
         let (processors_bus_config, classes_config) = processors_config.take();
         let (processors_bus, processors_notify) =
@@ -471,7 +475,8 @@ where
             processors: processors,
             processors_notify: processors_notify,
             consensus_notify: consensus_notify,
-            clients_notify: clients_notify
+            clients_notify: clients_notify,
+            nsubscriptions: nsubscriptions
         })
     }
 
@@ -512,7 +517,8 @@ where
             processors,
             processors_notify,
             consensus_notify,
-            clients_notify
+            clients_notify,
+            nsubscriptions
         } = self;
 
         info!(target: "peer-component",
@@ -528,7 +534,8 @@ where
         let state = Arc::new(state);
         let processor_dispatch =
             ProcessorSessionDispatch::new(processor_ids, state.clone());
-        let client_dispatch = ClientSessionDispatch::new(state.clone());
+        let client_dispatch = ClientSessionDispatch::new(state.clone(),
+                                                         nsubscriptions);
         let consensus_recv = ConsensusRecv::new(state.clone());
         let consensus_msgs = ConsensusMsgs::new(state.clone());
 
@@ -687,7 +694,8 @@ where
 #[doc(hidden)]
 #[derive(Clone)]
 pub struct StandaloneCtx {
-    caches: ThreadedNSNameCaches
+    caches: ThreadedNSNameCaches,
+    unsafe_mode: bool
 }
 
 #[cfg(feature = "standalone")]
@@ -698,6 +706,14 @@ impl NSNameCachesCtx for StandaloneCtx {
     #[inline]
     fn name_caches(&mut self) -> &mut Self::NameCaches {
         &mut self.caches
+    }
+}
+
+#[cfg(feature = "standalone")]
+impl UnsafeModeCtx for StandaloneCtx {
+    #[inline]
+    fn unsafe_mode(&self) -> bool {
+        self.unsafe_mode
     }
 }
 
@@ -783,6 +799,7 @@ where
     fn create(
         _args: ArgMatches,
         config: Self::Config,
+        unsafe_mode: bool,
         shutdown: &ShutdownFlag
     ) -> Result<(Self, Self::CreateCleanup), Self::CreateErrorCleanup> {
         let (name_caches_config, component_config) = config.take();
@@ -795,7 +812,7 @@ where
 
                     StandaloneCreateErrorCleanup { caches: None }
                 })?;
-        let ctx = StandaloneCtx { caches: caches };
+        let ctx = StandaloneCtx { caches: caches, unsafe_mode: unsafe_mode };
         let cleanup = StandaloneCreateCleanup {
             shutdown: shutdown.clone(),
             caches_join: caches_join

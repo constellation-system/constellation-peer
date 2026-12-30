@@ -32,8 +32,9 @@ use bitvec::vec::BitVec;
 use constellation_common::error::MutexPoison;
 use constellation_common::error::WithMutexPoison;
 use constellation_common::hashid::HashID;
+use constellation_common::notify::Notify;
+use constellation_common::lazy::LazyInitVec;
 use constellation_common::retry::Retry;
-use constellation_common::sync::Notify;
 use constellation_common::version::Version;
 use constellation_common::version::VersionRange;
 use constellation_component_common::consensus_ctl::ConsensusCtlSubmit;
@@ -129,14 +130,14 @@ enum PeerXactState<Seal> {
         /// Linearization point of the transaction.
         lin_point: XactLinPoint<ConsensusRoundID>,
         /// When to expire the entry.
-        expire: Instant
+        expire: Option<Instant>
     },
     /// Request had an error.
     Error {
         /// Error from the transaction.
         error: XactError<Vec<u8>>,
         /// When to expire the entry.
-        expire: Instant
+        expire: Option<Instant>
     }
 }
 
@@ -308,11 +309,12 @@ where
     ///
     /// Returns whether or not to expire this entry.
     fn get_notify_msg<H>(
-        &self,
+        &mut self,
         hash: &H,
         now: Instant,
         full: bool,
-        notifies: &mut Vec<XactNotify<ConsensusRoundID, H, Vec<u8>, Vec<u8>>>
+        notifies: &mut Vec<XactNotify<ConsensusRoundID, H, Vec<u8>, Vec<u8>>>,
+        tombstone_duration: Duration
     ) -> bool
     where
         H: Clone + Display + HashID {
@@ -320,7 +322,7 @@ where
                "generating notify message for {}",
                hash);
 
-        let (state, delete) = match &self.state {
+        let (state, delete) = match &mut self.state {
             PeerXactState::Pending { stage, effects, .. } => match stage {
                 PendingXactStage::PreCommit {
                     dispatched: false, ..
@@ -413,17 +415,26 @@ where
                 lin_point,
                 res
             } => {
+                let expired = if let Some(expire) = *expire {
+                    expire <= now
+                } else {
+                    *expire = Some(now + tombstone_duration);
+
+                    false
+                };
+
                 if full {
                     trace!(target: "peer-state",
                            "generating full success message for {}",
                            hash);
+
 
                     (
                         XactNotifyState::Success {
                             result: Some(res.clone()),
                             when: lin_point.clone()
                         },
-                        *expire <= now
+                        expired
                     )
                 } else {
                     trace!(target: "peer-state",
@@ -435,11 +446,19 @@ where
                             when: lin_point.clone(),
                             result: None
                         },
-                        *expire <= now
+                        expired
                     )
                 }
             }
             PeerXactState::Error { expire, error } => {
+                let expired = if let Some(expire) = *expire {
+                    expire <= now
+                } else {
+                    *expire = Some(now + tombstone_duration);
+
+                    false
+                };
+
                 if full {
                     trace!(target: "peer-state",
                            "generating full error message for {}",
@@ -449,14 +468,14 @@ where
                         XactNotifyState::Error {
                             error: Some(error.clone())
                         },
-                        *expire <= now
+                        expired
                     )
                 } else {
                     trace!(target: "peer-state",
                            "generating empty error message for {}",
                            hash);
 
-                    (XactNotifyState::Error { error: None }, *expire <= now)
+                    (XactNotifyState::Error { error: None }, expired)
                 }
             }
         };
@@ -475,7 +494,8 @@ where
         now: Instant,
         client: &Prin,
         resubmit: &Retry,
-        notifies: &mut Vec<XactNotify<ConsensusRoundID, H, Vec<u8>, Vec<u8>>>
+        notifies: &mut Vec<XactNotify<ConsensusRoundID, H, Vec<u8>, Vec<u8>>>,
+        tombstone_duration: Duration
     ) -> (DeleteAction, Option<Instant>)
     where
         H: Clone + Display + HashID {
@@ -498,10 +518,12 @@ where
                 let expire = if when <= now {
                     match report.kind {
                         PeerReportKind::Result => {
-                            self.get_notify_msg(hash, now, true, notifies)
+                            self.get_notify_msg(hash, now, true, notifies,
+                                                tombstone_duration)
                         }
                         PeerReportKind::Notify => {
-                            self.get_notify_msg(hash, now, false, notifies)
+                            self.get_notify_msg(hash, now, false, notifies,
+                                                tombstone_duration)
                         }
                     }
                 } else {
@@ -953,8 +975,7 @@ where
         MutexPoison
     > {
         let mut notifies = Vec::with_capacity(hashes.len());
-        // XXX it's fairly inefficient to generate these vectors.
-        let mut deletes = Vec::with_capacity(hashes.len());
+        let mut deletes = LazyInitVec::new(hashes.len());
         let mut min: Option<Instant> = None;
         let now = Instant::now();
 
@@ -980,7 +1001,8 @@ where
                     now,
                     client,
                     &self.resubmit,
-                    &mut notifies
+                    &mut notifies,
+                    self.tombstone_duration
                 );
 
                 match action {
@@ -1017,21 +1039,23 @@ where
         }
 
         // Delete everything we found needed to be deleted.
-        for (hash, delete) in deletes {
-            if delete {
-                let mut guard = self.xacts.lock().map_err(|_| MutexPoison)?;
-                let _ = guard.remove(&hash);
+        if let Some(deletes) = deletes.take() {
+            for (hash, delete) in deletes {
+                if delete {
+                    let mut guard = self.xacts.lock().map_err(|_| MutexPoison)?;
+                    let _ = guard.remove(&hash);
+
+                    debug!(target: "peer-state",
+                           "expired transaction {}",
+                           hash);
+                }
+
+                hashes.remove(&hash);
 
                 debug!(target: "peer-state",
-                       "expired transaction {}",
-                       hash);
+                       "unsubscribed {} from transaction {}",
+                       client, hash);
             }
-
-            hashes.remove(&hash);
-
-            debug!(target: "peer-state",
-                   "unsubscribed {} from transaction {}",
-                   client, hash);
         }
 
         Ok((notifies, min))
@@ -1302,9 +1326,8 @@ where
                            "adding error state for transaction {}",
                            hash);
 
-                    let expire = Instant::now() + self.tombstone_duration;
                     let state = PeerXactState::Error {
-                        expire: expire,
+                        expire: None,
                         error: err
                     };
                     let mut reporting = HashMap::new();
@@ -1469,13 +1492,9 @@ where
                         report.when = Some(now);
                     }
 
-                    // XXX should wait until all notifications are done to
-                    // expire.
-                    let expire = Instant::now() + self.tombstone_duration;
-
                     xact.state = PeerXactState::Complete {
                         lin_point: lin_point,
-                        expire: expire,
+                        expire: None,
                         res: res
                     };
                     xact.reset_reporting();
@@ -1495,13 +1514,9 @@ where
                         report.when = Some(now);
                     }
 
-                    // XXX should wait until all notifications are done to
-                    // expire.
-                    let expire = Instant::now() + self.tombstone_duration;
-
                     xact.state = PeerXactState::Error {
                         error: XactError::Internal,
-                        expire: expire
+                        expire: None
                     };
                     xact.reset_reporting();
                     self.client_notify
@@ -1615,12 +1630,8 @@ where
                            "setting transaction {} to completed",
                            hash);
 
-                    // XXX should wait until all notifications are done to
-                    // expire.
-                    let expire = Instant::now() + self.tombstone_duration;
-
                     xact.state = PeerXactState::Error {
-                        expire: expire,
+                        expire: None,
                         error: error
                     };
                     xact.reset_reporting();
@@ -1633,13 +1644,9 @@ where
                            "setting transaction {} to internal error",
                            hash);
 
-                    // XXX should wait until all notifications are done to
-                    // expire.
-                    let expire = Instant::now() + self.tombstone_duration;
-
                     xact.state = PeerXactState::Error {
                         error: XactError::Internal,
-                        expire: expire
+                        expire: None
                     };
                     xact.reset_reporting();
                     self.client_notify
