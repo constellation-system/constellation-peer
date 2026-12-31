@@ -1,4 +1,4 @@
-// Copyright © 2024-25 The Johns Hopkins Applied Physics Laboratory LLC.
+// Copyright © 2024-26 The Johns Hopkins Applied Physics Laboratory LLC.
 //
 // This program is free software: you can redistribute it and/or
 // modify it under the terms of the GNU Affero General Public License,
@@ -16,4 +16,10 @@
 // License along with this program.  If not, see
 // <https://www.gnu.org/licenses/>.
 
-fn main() {}
+//! Standalone consensus component.
+use constellation_peer::component::StandalonePeerComponent;
+use constellation_standalone::StandaloneService;
+
+fn main() {
+    StandalonePeerComponent::main()
+}
